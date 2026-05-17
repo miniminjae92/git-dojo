@@ -1,0 +1,5 @@
+# git-dojo gitignore
+node_modules/
+playground/
+.DS_Store
+*.log

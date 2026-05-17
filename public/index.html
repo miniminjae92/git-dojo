@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🚀 Git-Dojo: 실시간 시각화 훈련장</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Google Fonts: Outfit, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <!-- Markdown parser -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+  <!-- Ambient background glow elements -->
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-logo">
+        <span class="logo-icon">🕹️</span>
+        <h1>GIT-DOJO <span class="version-badge">v0.1</span></h1>
+      </div>
+      
+      <div class="header-status">
+        <div class="status-indicator">
+          <span class="pulse-dot"></span>
+          <span class="status-text">TERMINAL SYNC ACTIVE</span>
+        </div>
+        <div id="branch-badge" class="branch-badge">
+          <span class="branch-icon">⌥</span>
+          <span id="current-branch-name">main</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace-grid">
+      <!-- 1. LEFT PANEL: Mission Center -->
+      <section class="panel glass-card mission-panel">
+        <div class="panel-header">
+          <h2>🎯 Mission Center</h2>
+          <div class="custom-select-wrapper">
+            <select id="mission-selector" class="mission-select">
+              <option value="" disabled selected>미션을 선택하세요...</option>
+            </select>
+          </div>
+        </div>
+        
+        <div class="panel-body">
+          <div id="mission-content" class="markdown-body">
+            <div class="empty-state">
+              <span class="empty-icon">📖</span>
+              <p>좌측 상단에서 실습할 미션을 선택해 주세요!</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <button id="btn-reset" class="btn btn-secondary">
+            <span class="btn-icon">🧹</span> 놀이터 리셋 (Reset)
+          </button>
+          <button id="btn-setup-conflict" class="btn btn-danger" style="display: none;">
+            <span class="btn-icon">🔥</span> 충돌 셋업 (Conflict)
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. CENTER PANEL: Working Area & Staging -->
+      <section class="panel glass-card staging-panel">
+        <div class="panel-header">
+          <h2>📂 File Staging Board</h2>
+          <span class="header-sub">실시간 파일 상태 및 인덱스 추적</span>
+        </div>
+
+        <!-- Local vs Remote Sync Visualizer -->
+        <div class="sync-visualizer-container">
+          <div class="sync-map">
+            <div class="sync-node local-node">
+              <span class="sync-node-icon">💻</span>
+              <div class="sync-node-text">
+                <span class="node-title">Local Repo</span>
+                <span id="sync-local-branch" class="node-sub">main</span>
+              </div>
+            </div>
+            
+            <div class="sync-connection">
+              <div id="sync-arrow-push" class="sync-arrow arrow-push">
+                <span class="arrow-label">git push</span>
+                <div class="arrow-shaft"></div>
+              </div>
+              <div id="sync-connection-line" class="sync-connection-line"></div>
+              <div id="sync-arrow-pull" class="sync-arrow arrow-pull">
+                <span class="arrow-label">git pull</span>
+                <div class="arrow-shaft"></div>
+              </div>
+            </div>
+            
+            <div class="sync-node remote-node">
+              <span class="sync-node-icon">☁️</span>
+              <div class="sync-node-text">
+                <span class="node-title">Remote (origin)</span>
+                <span id="sync-remote-branch" class="node-sub">origin/main</span>
+              </div>
+            </div>
+          </div>
+          <div id="sync-status-msg" class="sync-status-msg">
+            로컬 저장소가 원격 저장소(origin)와 동기화되어 있습니다. 💚
+          </div>
+        </div>
+
+        <div class="panel-body staging-grid">
+          <!-- A. Working Tree (Unstaged) -->
+          <div class="staging-column unstaged-column">
+            <h3>Working Directory <span id="unstaged-count" class="badge">0</span></h3>
+            <div class="column-desc">커밋되지 않은 로컬 변경사항</div>
+            <div id="unstaged-list" class="file-list">
+              <div class="file-empty">변경 사항 없음 (Clean)</div>
+            </div>
+          </div>
+
+          <!-- B. Staging Area (Index) -->
+          <div class="staging-column staged-column">
+            <h3>Staging Area <span id="staged-count" class="badge">0</span></h3>
+            <div class="column-desc">커밋 대상에 추가된 파일 (git add)</div>
+            <div id="staged-list" class="file-list">
+              <div class="file-empty">스테이징된 파일 없음</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. RIGHT PANEL: Git Graph -->
+      <section class="panel glass-card graph-panel">
+        <div class="panel-header">
+          <h2>📊 Git Commit Graph</h2>
+          <span class="header-sub">전체 브랜치 및 커밋 흐름 시각화</span>
+        </div>
+
+        <div class="panel-body graph-body">
+          <div id="graph-wrapper" class="graph-wrapper">
+            <!-- SVG rendered git tree graph -->
+            <svg id="git-graph-svg"></svg>
+            <div id="graph-empty" class="graph-empty" style="display: none;">
+              <p>커밋이 존재하지 않습니다. 먼저 리셋을 완료하세요!</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer Sync Alert -->
+    <footer class="app-footer">
+      <p>💡 <b>Tip:</b> 에디터 내 터미널에서 <code>cd playground</code>로 들어가 Git 명령어를 자유롭게 쳐보세요! 화면이 실시간으로 부드럽게 연동됩니다.</p>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

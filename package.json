@@ -1,0 +1,23 @@
+{
+  "name": "git-dojo",
+  "version": "1.0.0",
+  "description": "Interactive visual training ground for Git",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "reset": "bash scripts/reset-playground.sh",
+    "setup-conflict": "bash scripts/setup-conflict.sh"
+  },
+  "keywords": [
+    "git",
+    "dojo",
+    "learning",
+    "visualization"
+  ],
+  "author": "Antigravity",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
