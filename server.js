@@ -31,6 +31,21 @@ function execPlayground(cmd) {
   });
 }
 
+function execPlaygroundRaw(cmd) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(PLAYGROUND_DIR)) {
+      return reject(new Error('Playground directory does not exist. Initialize it first.'));
+    }
+
+    exec(cmd, { cwd: PLAYGROUND_DIR }, (error, stdout, stderr) => {
+      if (error && cmd.indexOf('git merge') === -1) {
+        return reject(error);
+      }
+      resolve(stdout);
+    });
+  });
+}
+
 // 1. GET /api/missions - Get all markdown missions
 app.get('/api/missions', (req, res) => {
   try {
@@ -71,20 +86,36 @@ app.get('/api/git-state', async (req, res) => {
     }
 
     // A. Read Git Status
-    const statusOutput = await execPlayground('git status --porcelain');
-    const files = statusOutput ? statusOutput.split('\n').map(line => {
-      const status = line.substring(0, 2);
-      const file = line.substring(3).trim();
-      
-      let state = 'untracked';
-      if (status === '??') state = 'untracked';
-      else if (status.trim() === 'M') state = 'modified';
-      else if (status === 'M ' || status === 'A ') state = 'staged';
-      else if (status === 'UU' || status === 'AA' || status.includes('U')) state = 'conflict';
-      else state = 'modified'; // Fallback
+    const statusOutput = await execPlaygroundRaw('git status --porcelain');
+    const files = [];
+    if (statusOutput) {
+      statusOutput.split('\n').forEach(line => {
+        if (line.length < 3) return;
+        const X = line[0];
+        const Y = line[1];
+        const file = line.substring(3).trim();
 
-      return { file, status, state };
-    }) : [];
+        // Conflict state check
+        if (X === 'U' || Y === 'U' || (X === 'A' && Y === 'A') || (X === 'D' && Y === 'D')) {
+          files.push({ file, status: line.substring(0, 2), state: 'conflict', stage: 'unstaged' });
+          return;
+        }
+
+        // 1. If there is a staged change (X is not space or ?)
+        if (X !== ' ' && X !== '?') {
+          files.push({ file, status: line.substring(0, 2), state: 'staged', stage: 'staged' });
+        }
+
+        // 2. If there is an unstaged change (Y is not space)
+        if (Y !== ' ') {
+          if (X === '?' && Y === '?') {
+            files.push({ file, status: line.substring(0, 2), state: 'untracked', stage: 'unstaged' });
+          } else {
+            files.push({ file, status: line.substring(0, 2), state: 'modified', stage: 'unstaged' });
+          }
+        }
+      });
+    }
 
     // B. Read Active Branch
     const currentBranch = await execPlayground('git rev-parse --abbrev-ref HEAD');

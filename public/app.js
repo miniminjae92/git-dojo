@@ -33,6 +33,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   btnReset.addEventListener('click', handleReset);
   btnSetupConflict.addEventListener('click', handleSetupConflict);
+  
+  const btnNext = document.getElementById('btn-next-mission');
+  if (btnNext) {
+    btnNext.addEventListener('click', handleNextMission);
+  }
 });
 
 // 1. Load Missions list
@@ -185,8 +190,8 @@ function updateStagingBoard() {
   const files = gitState.files || [];
   
   // Separate staged and unstaged files
-  const staged = files.filter(f => f.state === 'staged');
-  const unstaged = files.filter(f => f.state !== 'staged');
+  const staged = files.filter(f => f.stage === 'staged');
+  const unstaged = files.filter(f => f.stage === 'unstaged');
 
   unstagedCount.textContent = unstaged.length;
   stagedCount.textContent = staged.length;
@@ -387,7 +392,7 @@ function renderGitGraph() {
 
     // Branch Ref Badges
     if (c.refs.length > 0) {
-      let offset = layout.x + 90 + textMsg.getBoundingClientRect().width || layout.x + 250;
+      let offset = layout.x + 95 + (c.message.length * 6.5);
       c.refs.forEach(refName => {
         const cleanRef = refName.replace('tag:', '').trim();
         const isCurrentBranch = cleanRef === gitState.currentBranch;
@@ -477,16 +482,46 @@ function updateChecklist() {
       }
     } else if (currentMissionId.includes('04')) {
       // Mission 4 Success Conditions:
-      // - status가 clean
-      // - 충돌 표시가 사라짐
-      // - main에 feature/booking 변경 반영됨 (merge commit 존재)
       if (text.includes('status가 clean') || text.includes('clean 상태')) {
         isSuccess = files.length === 0 && !gitState.isConflicted;
       } else if (text.includes('충돌 표시가 파일에') || text.includes('마커가 완전히 사라져')) {
         isSuccess = !gitState.isConflicted && !files.some(f => f.state === 'conflict');
       } else if (text.includes('병합 커밋') || text.includes('머지 노드가')) {
-        // Log has a merge commit (commit with multiple parents)
         isSuccess = commits.some(c => c.parents && c.parents.length > 1);
+      }
+    } else if (currentMissionId.includes('05')) {
+      // Mission 5: History navigation (Exploratory - auto pass when initialized)
+      isSuccess = true;
+    } else if (currentMissionId.includes('06')) {
+      // Mission 6: SUSPENDED suspend draft (stash & pop)
+      if (text.includes('미완성 상태 확인') || text.includes('다시 튀어나오는')) {
+        isSuccess = files.some(f => f.file.includes('Reservation.java'));
+      } else if (text.includes('치우기')) {
+        isSuccess = files.length === 0 || commits.some(c => c.message.includes('pop')); // pop is also success
+      } else if (text.includes('목록 조회')) {
+        isSuccess = true; // Auto-pass for listing instruction
+      }
+    } else if (currentMissionId.includes('07')) {
+      // Mission 7: Reset & Revert
+      if (text.includes('그래프 확인') || text.includes('wrong feature commit')) {
+        isSuccess = commits.some(c => c.message.includes('wrong') || c.message.includes('Retry'));
+      } else if (text.includes('커밋만 취소')) {
+        isSuccess = files.some(f => f.file.includes('Reservation.java') && f.stage === 'staged');
+      } else if (text.includes('커밋 묶기')) {
+        isSuccess = commits.some(c => c.message.includes('Retry wrong'));
+      } else if (text.includes('밀어버리며')) {
+        isSuccess = files.length === 0 && !commits.some(c => c.message.includes('wrong'));
+      }
+    } else if (currentMissionId.includes('08')) {
+      // Mission 8: Remote Synced Connection
+      if (text.includes('원격 정찰하기')) {
+        isSuccess = true; // Auto-pass for fetch
+      } else if (text.includes('병합하기')) {
+        isSuccess = gitState.aheadBehind && gitState.aheadBehind.behind === 0;
+      } else if (text.includes('새 작업') || text.includes('커밋 만들기')) {
+        isSuccess = gitState.aheadBehind && gitState.aheadBehind.ahead > 0;
+      } else if (text.includes('쏘아 올리기')) {
+        isSuccess = gitState.aheadBehind && gitState.aheadBehind.ahead === 0 && gitState.aheadBehind.behind === 0 && commits.some(c => c.message.includes('contribution'));
       }
     }
 
@@ -507,6 +542,22 @@ function updateChecklist() {
       if (span) span.remove();
     }
   });
+
+  // Show / Hide next mission button based on completeness
+  const btnNext = document.getElementById('btn-next-mission');
+  if (btnNext) {
+    const checks = Array.from(listItems).filter(li => {
+      const text = li.innerText || li.textContent;
+      return text.includes('status') || text.includes('commit') || text.includes('Secret') || text.includes('Reservation') || text.includes('cancel') || text.includes('오직 main') || text.includes('충돌') || text.includes('병합') || text.includes('머지');
+    });
+    
+    const allResolved = checks.length > 0 && checks.every(li => li.querySelector('.check-success'));
+    if (allResolved) {
+      btnNext.style.display = 'inline-flex';
+    } else {
+      btnNext.style.display = 'none';
+    }
+  }
 }
 
 // 8. Handle Actions (Post requests)
@@ -538,16 +589,36 @@ async function handleSetupConflict() {
   }
 }
 
+function handleNextMission() {
+  const currentIndex = missions.findIndex(m => m.id === currentMissionId);
+  if (currentIndex !== -1 && currentIndex < missions.length - 1) {
+    const nextMission = missions[currentIndex + 1];
+    missionSelector.value = nextMission.id;
+    selectMission(nextMission.id);
+    
+    // Auto-reset playground to start fresh on next mission
+    handleReset();
+  } else {
+    alert('🏆 축하합니다! 모든 미션을 격파하셨습니다! 🏆\n당신은 이제 진정한 Git 마스터입니다! 🥋🚀');
+  }
+}
+
 function setLoadingState(isLoading) {
+  const btnNext = document.getElementById('btn-next-mission');
   if (isLoading) {
     btnReset.disabled = true;
     btnReset.textContent = '⏳ Processing...';
     btnSetupConflict.disabled = true;
     btnSetupConflict.textContent = '⏳ Setting up...';
+    if (btnNext) btnNext.disabled = true;
   } else {
     btnReset.disabled = false;
     btnReset.innerHTML = '<span class="btn-icon">🧹</span> 놀이터 리셋 (Reset)';
     btnSetupConflict.disabled = false;
     btnSetupConflict.innerHTML = '<span class="btn-icon">🔥</span> 충돌 셋업 (Conflict)';
+    if (btnNext) {
+      btnNext.disabled = false;
+      btnNext.innerHTML = '<span class="btn-icon">➡️</span> 다음 미션 (Next)';
+    }
   }
 }
