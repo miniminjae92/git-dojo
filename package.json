@@ -5,9 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js",
-    "reset": "bash scripts/reset-playground.sh",
-    "setup-conflict": "bash scripts/setup-conflict.sh"
+    "viz": "node server.js",
+    "dev": "node server.js"
   },
   "keywords": [
     "git",

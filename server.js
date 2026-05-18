@@ -7,21 +7,20 @@ const app = express();
 const PORT = 3000;
 
 const ROOT_DIR = __dirname;
-const PLAYGROUND_DIR = path.join(ROOT_DIR, 'playground');
-const MISSIONS_DIR = path.join(ROOT_DIR, 'missions');
+const TARGET_REPO_DIR = path.resolve(process.argv[2] || process.env.GIT_DOJO_REPO || process.cwd());
 
 app.use(express.json());
 app.use(express.static(path.join(ROOT_DIR, 'public')));
 
-// Helper: Execute a command inside the playground folder
-function execPlayground(cmd) {
+// Helper: Execute a command inside the selected repository
+function execRepo(cmd) {
   return new Promise((resolve, reject) => {
     // If playground directory doesn't exist, create it or handle it
-    if (!fs.existsSync(PLAYGROUND_DIR)) {
-      return reject(new Error('Playground directory does not exist. Initialize it first.'));
+    if (!fs.existsSync(TARGET_REPO_DIR)) {
+      return reject(new Error('Target repository directory does not exist.'));
     }
 
-    exec(cmd, { cwd: PLAYGROUND_DIR }, (error, stdout, stderr) => {
+    exec(cmd, { cwd: TARGET_REPO_DIR }, (error, stdout, stderr) => {
       if (error && cmd.indexOf('git merge') === -1) {
         // We ignore error for merge because merge conflict triggers shell exit code 1 which is expected
         return reject(error);
@@ -31,13 +30,13 @@ function execPlayground(cmd) {
   });
 }
 
-function execPlaygroundRaw(cmd) {
+function execRepoRaw(cmd) {
   return new Promise((resolve, reject) => {
-    if (!fs.existsSync(PLAYGROUND_DIR)) {
-      return reject(new Error('Playground directory does not exist. Initialize it first.'));
+    if (!fs.existsSync(TARGET_REPO_DIR)) {
+      return reject(new Error('Target repository directory does not exist.'));
     }
 
-    exec(cmd, { cwd: PLAYGROUND_DIR }, (error, stdout, stderr) => {
+    exec(cmd, { cwd: TARGET_REPO_DIR }, (error, stdout, stderr) => {
       if (error && cmd.indexOf('git merge') === -1) {
         return reject(error);
       }
@@ -46,47 +45,23 @@ function execPlaygroundRaw(cmd) {
   });
 }
 
-// 1. GET /api/missions - Get all markdown missions
-app.get('/api/missions', (req, res) => {
-  try {
-    if (!fs.existsSync(MISSIONS_DIR)) {
-      return res.json([]);
-    }
-
-    const files = fs.readdirSync(MISSIONS_DIR)
-      .filter(file => file.endsWith('.md'))
-      .sort(); // Sort by name (01, 02, etc.)
-
-    const missions = files.map(file => {
-      const filePath = path.join(MISSIONS_DIR, file);
-      const content = fs.readFileSync(filePath, 'utf8');
-      
-      // Parse Title (First H1 tag)
-      const titleMatch = content.match(/^#\s+(.+)$/m);
-      const title = titleMatch ? titleMatch[1] : file.replace('.md', '');
-
-      return {
-        id: file.replace('.md', ''),
-        title,
-        content
-      };
-    });
-
-    res.json(missions);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+// 2. GET /api/git-state - Read and parse Git state in the selected repository
+app.get('/api/repo', (req, res) => {
+  res.json({
+    path: TARGET_REPO_DIR,
+    exists: fs.existsSync(TARGET_REPO_DIR),
+    isGitRepo: fs.existsSync(path.join(TARGET_REPO_DIR, '.git'))
+  });
 });
 
-// 2. GET /api/git-state - Read and parse Git state in playground
 app.get('/api/git-state', async (req, res) => {
   try {
-    if (!fs.existsSync(path.join(PLAYGROUND_DIR, '.git'))) {
+    if (!fs.existsSync(path.join(TARGET_REPO_DIR, '.git'))) {
       return res.json({ initialized: false });
     }
 
     // A. Read Git Status
-    const statusOutput = await execPlaygroundRaw('git status --porcelain');
+    const statusOutput = await execRepoRaw('git status --porcelain');
     const files = [];
     if (statusOutput) {
       statusOutput.split('\n').forEach(line => {
@@ -117,15 +92,20 @@ app.get('/api/git-state', async (req, res) => {
       });
     }
 
-    // B. Read Active Branch
-    const currentBranch = await execPlayground('git rev-parse --abbrev-ref HEAD');
+    // B. Read active branch. `symbolic-ref` also works before the first commit.
+    const currentBranch = await execRepo('git symbolic-ref --quiet --short HEAD')
+      .catch(() => execRepo('git rev-parse --abbrev-ref HEAD').catch(() => 'HEAD'));
+
+    const hasCommits = await execRepo('git rev-parse --verify HEAD')
+      .then(() => true)
+      .catch(() => false);
 
     // B2. Read Ahead/Behind count against origin branch
     let aheadBehind = { ahead: 0, behind: 0 };
     try {
-      const hasRemote = await execPlayground(`git rev-parse --verify origin/${currentBranch}`).catch(() => null);
+      const hasRemote = await execRepo(`git rev-parse --verify origin/${currentBranch}`).catch(() => null);
       if (hasRemote) {
-        const abOutput = await execPlayground(`git rev-list --left-right --count ${currentBranch}...origin/${currentBranch}`);
+        const abOutput = await execRepo(`git rev-list --left-right --count ${currentBranch}...origin/${currentBranch}`);
         if (abOutput) {
           const [ahead, behind] = abOutput.split('\t').map(Number);
           aheadBehind = { ahead, behind };
@@ -136,12 +116,14 @@ app.get('/api/git-state', async (req, res) => {
     }
 
     // C. Read All Branches
-    const branchesOutput = await execPlayground('git branch --format="%(refname:short)"');
-    const branches = branchesOutput ? branchesOutput.split('\n') : [];
+    const branchesOutput = await execRepo('git branch --format="%(refname:short)"');
+    const branches = branchesOutput ? branchesOutput.split('\n') : [currentBranch];
 
     // D. Read Commit Log Graph
     // format: hash|parents|subject|refs|author
-    const logOutput = await execPlayground('git log --all --pretty=format:"%H|%P|%s|%d|%an"');
+    const logOutput = hasCommits
+      ? await execRepo('git log --all --pretty=format:"%H|%P|%s|%d|%an"')
+      : '';
     const commits = logOutput ? logOutput.split('\n').map(line => {
       const [hash, parentsRaw, subject, refsRaw, author] = line.split('|');
       const parents = parentsRaw ? parentsRaw.split(' ') : [];
@@ -183,27 +165,7 @@ app.get('/api/git-state', async (req, res) => {
   }
 });
 
-// 3. POST /api/action/reset - Reset playground
-app.post('/api/action/reset', (req, res) => {
-  const scriptPath = path.join(ROOT_DIR, 'scripts', 'reset-playground.sh');
-  exec(`bash "${scriptPath}"`, (error, stdout, stderr) => {
-    if (error) {
-      return res.status(500).json({ error: error.message, details: stderr });
-    }
-    res.json({ success: true, output: stdout });
-  });
-});
-
-// 4. POST /api/action/setup-conflict - Setup merge conflict
-app.post('/api/action/setup-conflict', (req, res) => {
-  const scriptPath = path.join(ROOT_DIR, 'scripts', 'setup-conflict.sh');
-  exec(`bash "${scriptPath}"`, (error, stdout, stderr) => {
-    // Note: git merge conflict causes shell exit code 1, which is expected by our setup-conflict script
-    // So we don't necessarily treat it as a hard error unless stdout is completely empty
-    res.json({ success: true, output: stdout || stderr });
-  });
-});
-
 app.listen(PORT, () => {
   console.log(`🚀 Git-Dojo running at http://localhost:${PORT}`);
+  console.log(`👀 Watching repository: ${TARGET_REPO_DIR}`);
 });
